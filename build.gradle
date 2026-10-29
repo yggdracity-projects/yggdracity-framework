@@ -1,0 +1,529 @@
+//file:noinspection GroovyAssignabilityCheck
+import com.github.spotbugs.snom.SpotBugsTask
+
+plugins {
+    // Java ライブラリのビルド機能（ルートのテストでも使用）
+    id 'java-library'
+
+    // SpotBugs：静的解析（サブプロジェクトで適用）
+    id 'com.github.spotbugs' version '6.5.13' apply false
+
+    // OWASP Dependency-Check：依存ライブラリの脆弱性検査
+    id 'org.owasp.dependencycheck' version '12.2.2' apply false
+
+    // PIT：ミューテーションテスト（サブプロジェクトで適用）
+    id 'info.solidsoft.pitest' version '1.19.0' apply false
+
+    // PIT Aggregator：サブプロジェクトの PIT 結果を集約
+    id 'info.solidsoft.pitest.aggregator' version '1.19.0'
+}
+
+// バージョン情報の読み込み
+// version.properties で管理する共通バージョンを、プロジェクトのバージョンや依存ライブラリの設定に使用する。
+final def versionProps = new Properties()
+file('version.properties').withInputStream {
+    versionProps.load(it)
+}
+
+// 共通プロパティ
+ext {
+    springVersion = versionProps['spring.version']
+    componentVersion = versionProps['yggdracity.version']
+}
+
+// プロジェクト共通のグループ ID とバージョン
+group = 'org.yggdracity'
+version = versionProps['yggdracity.version']
+
+// 依存ライブラリの取得先
+repositories {
+    mavenCentral()
+}
+
+// 依存関係
+dependencies {
+    // ログ（SLF4J）
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.20'
+    // アーキテクチャテスト
+    testImplementation 'com.tngtech.archunit:archunit-junit6:1.5.1'
+    // JUnit 6
+    testImplementation platform('org.junit:junit-bom:6.0.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// check タスクに各種テスト・検証を組み込む
+tasks.named('check') {
+    // 単体テスト
+    dependsOn tasks.named('unit')
+
+    // 結合テスト
+    dependsOn tasks.named('integration')
+
+    // 全サブプロジェクトを対象としたアーキテクチャテスト
+    dependsOn tasks.named('architectureTest')
+
+    // 各サブプロジェクトの検証タスク
+    dependsOn subprojects.collect {
+        it.tasks.named('check')
+    }
+
+    // 全サブプロジェクトの PIT 結果を集約
+    dependsOn tasks.named('pitestReportAggregate')
+}
+
+// 全サブプロジェクトの単体テスト
+tasks.register('unit') {
+    group = 'verification'
+    description = 'Runs unit tests for all subprojects.'
+
+    // 各サブプロジェクトの単体テストに依存
+    dependsOn subprojects.collect {
+        it.tasks.named('unit')
+    }
+}
+
+// 全サブプロジェクトの結合テスト
+tasks.register('integration') {
+    group = 'verification'
+    description = 'Runs integration tests for all subprojects.'
+
+    // 各サブプロジェクトの結合テストに依存
+    dependsOn subprojects.collect {
+        it.tasks.named('integration')
+    }
+}
+
+// 全サブプロジェクトのミューテーションテスト結果を集約
+tasks.named('pitestReportAggregate') {
+    // 各サブプロジェクトのミューテーションテストを実行
+    dependsOn subprojects.collect {
+        it.tasks.named('pitest')
+    }
+}
+
+// アーキテクチャテスト
+tasks.register('architectureTest', Test) {
+    group = 'verification'
+    description = 'Runs architecture tests across all subprojects.'
+
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + files(subprojects.collect { it.sourceSets.main.output })
+
+    dependsOn subprojects.collect { it.tasks.named('classes') }
+
+    useJUnitPlatform()
+
+    filter {
+        includeTestsMatching 'org.yggdracity.architecture.ArchitectureTest'
+    }
+}
+
+// Javadoc の favicon を設定する
+def configureJavadocFavicon = {
+    File outputDir ->
+
+        // favicon ファイルのパス
+        def faviconFile = file("$rootDir/framework-docs/favicon.ico")
+
+        // favicon ファイルの存在を確認
+        if (!faviconFile.isFile()) {
+            throw new GradleException("JavaDoc favicon not found: ${faviconFile}"
+            )
+        }
+
+        // 出力先のルートに favicon をコピー
+        copy {
+            from faviconFile
+            into outputDir
+        }
+
+        // 出力先配下のすべての HTML ファイルを処理
+        fileTree(outputDir).matching {
+            include '**/*.html'
+        }.each { htmlFile ->
+            def html = htmlFile.getText('UTF-8')
+
+            // favicon が未設定の場合のみ HTML に追加
+            if (!html.contains('rel="icon"')) {
+                // HTML ファイルから favicon までの相対パスを算出
+                def faviconPath = htmlFile.parentFile.toPath()
+                        .relativize(new File(outputDir, 'favicon.ico').toPath())
+                        .toString()
+                        .replace('\\', '/')
+
+                // favicon を指定する link タグを生成
+                def faviconTag = '<link rel="icon" href="' + faviconPath + '" type="image/x-icon">'
+
+                // head 要素の直後に favicon の設定を追加
+                html = html.replaceFirst('(?i)<head>', '<head>\n' + faviconTag)
+
+                // HTML ファイルを UTF-8 で保存
+                htmlFile.write(html, 'UTF-8')
+            }
+        }
+}
+
+// 全サブプロジェクトの Javadoc を集約するタスク
+tasks.register('aggregateJavadoc', Javadoc) {
+    group = 'Documentation'
+    description = 'Aggregates all Javadoc into one location'
+
+    // 全サブプロジェクトの Java ソースを集約
+    source = files(subprojects.collect {
+        it.sourceSets.main.allJava.matching {
+            include '**/*.java'
+        }
+    })
+
+    // 全サブプロジェクトのコンパイルクラスパスを集約
+    classpath = files(subprojects.collect {
+        it.sourceSets.main.compileClasspath
+    })
+
+    // Javadoc の出力先
+    destinationDir = file("$rootDir/build/docs/javadoc")
+
+    // Javadoc の生成オプション
+    options {
+        // ドキュメントのタイトルとヘッダー
+        title = "Yggdracity Framework ${versionProps['yggdracity.version']} API"
+        header = "Yggdracity framework"
+
+        // 公開するメンバーの範囲
+        memberLevel = JavadocMemberLevel.PROTECTED
+
+        // 文字エンコーディングと言語設定
+        encoding = 'UTF-8'
+        locale = 'ja_JP'
+
+        // アノテーションプロセッサを無効化
+        addStringOption('proc=none', null)
+
+        // Javadoc の検査警告を無効化
+        addBooleanOption('Xdoclint:none', true)
+
+        // Java 21 API ドキュメントへのリンク
+        links 'https://docs.oracle.com/javase/jp/21/docs/api/'
+    }
+
+    // 概要ページを設定
+    doFirst {
+        options.overview = file("$rootDir/framework-docs/overview.html")
+    }
+
+    // 生成した Javadoc に favicon を適用
+    doLast {
+        configureJavadocFavicon(destinationDir)
+        println 'Aggregated Javadoc generated successfully!'
+    }
+}
+
+// ------------------------------------------------ //
+// 以降、サブプロジェクト
+// ------------------------------------------------ //
+
+subprojects {
+    // Java ライブラリのビルド
+    apply plugin: 'java-library'
+
+    // Maven リポジトリへの公開
+    apply plugin: 'maven-publish'
+
+    // コーディング規約の検査
+    apply plugin: 'checkstyle'
+
+    // 静的解析
+    apply plugin: 'com.github.spotbugs'
+
+    // 依存ライブラリの脆弱性検査
+    apply plugin: 'org.owasp.dependencycheck'
+
+    // テストカバレッジの計測
+    apply plugin: 'jacoco'
+
+    // ミューテーションテスト
+    apply plugin: 'info.solidsoft.pitest'
+
+    // グループ ID とバージョン
+    group = rootProject.group
+    version = rootProject.version
+
+    // Java のバージョン設定
+    java {
+        toolchain {
+            languageVersion = JavaLanguageVersion.of(
+                    versionProps['java.version'] as Integer
+            )
+        }
+    }
+
+    // Mockito Agent 用の構成
+    configurations {
+        mockitoAgent
+    }
+
+    // 依存ライブラリの取得先
+    repositories {
+        mavenCentral()
+    }
+
+    // 依存関係
+    dependencies {
+        // Spring Boot BOM
+        implementation platform("org.springframework.boot:spring-boot-dependencies:${springVersion}")
+
+        // アノテーションプロセッサ用の BOM
+        annotationProcessor platform("org.springframework.boot:spring-boot-dependencies:${springVersion}")
+
+        // テスト
+        testImplementation platform('org.junit:junit-bom:6.0.0')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+        testImplementation 'org.mockito:mockito-core:5.23.0'
+        testImplementation 'org.mockito:mockito-junit-jupiter:5.23.0'
+        testImplementation 'com.tngtech.archunit:archunit-junit6:1.5.1'
+
+        // Mockito Agent
+        mockitoAgent('org.mockito:mockito-core:5.23.0') {
+            transitive = false
+        }
+    }
+
+    // Java コンパイル設定
+    tasks.withType(JavaCompile).configureEach {
+        // ソースコードの文字エンコーディング
+        options.encoding = 'UTF-8'
+
+        // コンパイル時の Java バージョン
+        options.release = versionProps['java.version'] as Integer
+    }
+
+    // ------------------------------------------------ //
+    // 静的解析・コード品質検査
+    // ------------------------------------------------ //
+
+    // Checkstyle の設定
+    checkstyle {
+        // Checkstyle のバージョン
+        toolVersion = '14.3.0'
+
+        // チェックルールの設定ファイル
+        configFile = rootProject.file('src/checkstyle/checkstyle.xml')
+    }
+
+    // Checkstyle レポートの設定
+    tasks.withType(Checkstyle).configureEach {
+        reports {
+            // HTML レポートを出力
+            html {
+                required = true
+                outputLocation = rootProject.layout.buildDirectory.file(
+                        "reports/checkstyle/${project.name}/${name}.html"
+                )
+            }
+
+            // XML レポートは出力しない
+            xml {
+                required = false
+            }
+        }
+    }
+
+    // SpotBugs の設定
+    spotbugs {
+        // SpotBugs のバージョン
+        toolVersion = '4.10.2'
+
+        // 静的解析で問題が検出された場合にビルドを失敗させる
+        ignoreFailures = false
+    }
+
+    // SpotBugs レポートの設定
+    tasks.withType(SpotBugsTask).configureEach {
+        reports {
+            // HTML レポートを出力
+            html {
+                required = true
+                outputLocation = rootProject.layout.buildDirectory.file(
+                        "reports/spotbugs/${project.name}/${name}.html"
+                )
+            }
+
+            // XML レポートは出力しない
+            xml {
+                required = false
+            }
+        }
+    }
+
+    // 依存ライブラリの脆弱性検査
+    dependencyCheck {
+        // レポートの出力先
+        outputDirectory = rootProject.layout.buildDirectory
+                .dir("reports/dependency-check/${project.name}")
+                .get()
+                .asFile
+
+        // HTML と JSON 形式でレポートを出力
+        formats = ['HTML', 'JSON']
+
+        // CVSS スコア 7.0 以上の脆弱性が検出された場合にビルドを失敗させる
+        failBuildOnCVSS = 7.0
+    }
+
+    // テストタスクの共通設定
+    tasks.withType(Test).configureEach {
+        // JUnit Platform を使用
+        useJUnitPlatform()
+
+        // Mockito Agent を指定
+        jvmArgs += "-javaagent:${configurations.mockitoAgent.asPath}"
+    }
+
+    // 単体テスト
+    tasks.register('unit', Test) {
+        group = 'verification'
+        description = "Runs unit tests for ${project.name}."
+
+        // テストクラスと実行時クラスパス
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+
+        // unit タグのテストのみ実行
+        useJUnitPlatform {
+            includeTags 'unit'
+        }
+
+        // レポートの出力先
+        reports {
+            html.outputLocation =
+                    rootProject.layout.buildDirectory.dir(
+                            "reports/tests/${project.name}/unit"
+                    )
+            junitXml.outputLocation =
+                    rootProject.layout.buildDirectory.dir(
+                            "test-results/${project.name}/unit"
+                    )
+        }
+    }
+
+    // 結合テスト
+    tasks.register('integration', Test) {
+        group = 'verification'
+        description = "Runs integration tests for ${project.name}."
+
+        // テストクラスと実行時クラスパス
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+
+        // integration タグのテストのみ実行
+        useJUnitPlatform {
+            includeTags 'integration'
+        }
+
+        // レポートの出力先
+        reports {
+            html.outputLocation =
+                    rootProject.layout.buildDirectory.dir(
+                            "reports/tests/${project.name}/integration"
+                    )
+            junitXml.outputLocation =
+                    rootProject.layout.buildDirectory.dir(
+                            "test-results/${project.name}/integration"
+                    )
+        }
+    }
+
+    // 標準のテストタスクの設定
+    tasks.named('test', Test) {
+        // テスト完了後にカバレッジレポートを生成
+        finalizedBy tasks.named('jacocoTestReport')
+    }
+
+    // JaCoCo レポートの設定
+    tasks.named('jacocoTestReport') {
+        reports {
+            html.required = true
+            xml.required = true
+        }
+    }
+
+    // 検証タスクに単体テストと結合テストを組み込む
+    tasks.named('check') {
+        dependsOn tasks.named('unit')
+        dependsOn tasks.named('integration')
+    }
+
+    // ミューテーションテスト
+    pitest {
+        // PIT 本体のバージョン
+        pitestVersion = '1.19.4'
+
+        // JUnit 5 用プラグインのバージョン
+        junit5PluginVersion = '1.2.3'
+
+        // ミューテーションテストの対象クラスとテスト
+        targetClasses = ['org.yggdracity.*']
+        targetTests = ['org.yggdracity.*']
+
+        // HTML と XML のレポートを出力
+        outputFormats = ['HTML', 'XML']
+
+        // 行カバレッジ情報をエクスポート
+        exportLineCoverage = true
+
+        // 並列実行数
+        threads = 4
+
+        // ミューテーションが生成されない場合も失敗させない
+        failWhenNoMutations = false
+
+        // テストのタイムアウト設定
+        timeoutConstInMillis = 4000
+
+
+        // ミューテーションカバレッジの最低基準（80%）
+        mutationThreshold = 80
+
+        // PIT が算出する行カバレッジの最低基準（90%）
+        coverageThreshold = 90
+    }
+
+    // Javadoc の設定
+    javadoc {
+        // コンポーネントごとの出力先
+        destinationDir = file("$rootDir/build/docs/javadoc/${project.name}")
+        options {
+            // ドキュメントのタイトルとヘッダー
+            title = "Yggdracity Framework ${versionProps['yggdracity.version']} API"
+            header = "Yggdracity framework"
+
+            // 公開するメンバーの範囲
+            memberLevel = JavadocMemberLevel.PROTECTED
+
+            // 文字エンコーディングと言語設定
+            encoding = 'UTF-8'
+            locale = 'ja_JP'
+
+            // アノテーションプロセッサを無効化
+            addStringOption('proc=none', null)
+
+            // Javadoc の検査警告を無効化
+            addBooleanOption('Xdoclint:none', true)
+
+            // Java 21 API ドキュメントへのリンク
+            links 'https://docs.oracle.com/javase/jp/21/docs/api/'
+        }
+    }
+
+    // Maven 公開設定
+    publishing {
+        publications {
+            // Java コンポーネントを Maven Publication として公開
+            register('mavenJava', MavenPublication) {
+                from(components.getByName('java'))
+            }
+        }
+    }
+}

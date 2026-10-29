@@ -1,0 +1,211 @@
+<?xml version="1.0"?>
+<!--
+  ~ Copyright Yggdracity projects
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~ http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!DOCTYPE module PUBLIC
+    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
+    "https://checkstyle.org/dtds/configuration_1_3.dtd">
+
+<module name="Checker">
+    <property name="charset" value="UTF-8"/>
+    <property name="severity" value="error"/>
+    <property name="fileExtensions" value="java"/>
+    <property name="tabWidth" value="4"/>
+
+    <!-- 暫定設定：正式なライセンスヘッダー確定後に置き換える -->
+    <module name="Header">
+        <property name="headerFile" value="./license-header.txt"/>
+    </module>
+    <module name="SuppressionFilter">
+        <property name="file" value="./suppressions.xml"/>
+    </module>
+    <!-- ファイル・文字コード -->
+    <module name="NewlineAtEndOfFile">
+        <property name="lineSeparator" value="lf"/>
+    </module>
+    <module name="FileTabCharacter"/>
+    <module name="LineLength">
+        <property name="max" value="120"/>
+        <property name="ignorePattern" value="^(package|import) .*"/>
+    </module>
+    <module name="FileLength">
+        <property name="max" value="500"/>
+    </module>
+
+    <!-- System.out / System.err を禁止 -->
+    <module name="RegexpSingleline">
+        <property name="format" value="System\.(out|err)\s*\."/>
+        <property name="message"
+                  value="Use a logging facade instead of System.out/System.err."/>
+        <property name="ignoreCase" value="false"/>
+    </module>
+
+    <module name="TreeWalker">
+
+        <!-- 命名規約 -->
+        <module name="PackageName"/>
+        <module name="TypeName"/>
+        <module name="ClassTypeParameterName"/>
+        <module name="MethodTypeParameterName"/>
+        <module name="InterfaceTypeParameterName"/>
+        <module name="ConstantName"/>
+        <module name="MemberName"/>
+        <module name="ParameterName"/>
+        <module name="LocalVariableName"/>
+        <module name="LambdaParameterName"/>
+        <module name="StaticVariableName"/>
+
+        <!-- import -->
+        <module name="AvoidStarImport"/>
+        <module name="UnusedImports"/>
+        <module name="RedundantImport"/>
+        <module name="CustomImportOrder">
+            <property name="customImportOrderRules"
+                      value="STATIC###STANDARD_JAVA_PACKAGE###SPECIAL_IMPORTS###THIRD_PARTY_PACKAGE"/>
+            <property name="specialImportsRegExp"
+                      value="^org\.yggdracity\."/>
+            <property name="sortImportsInGroupAlphabetically"
+                      value="true"/>
+            <property name="separateLineBetweenGroups"
+                      value="true"/>
+        </module>
+
+        <!-- インデント・波括弧・空白 -->
+        <module name="Indentation">
+            <property name="basicOffset" value="4"/>
+            <property name="braceAdjustment" value="0"/>
+            <property name="caseIndent" value="4"/>
+            <property name="throwsIndent" value="4"/>
+            <property name="lineWrappingIndentation" value="8"/>
+            <property name="arrayInitIndent" value="4"/>
+        </module>
+        <module name="LeftCurly"/>
+        <module name="RightCurly">
+            <property name="option" value="SAME"/>
+            <property name="tokens"
+                      value="LITERAL_TRY,LITERAL_CATCH,LITERAL_FINALLY,LITERAL_IF,LITERAL_ELSE,LITERAL_FOR,LITERAL_WHILE,LITERAL_DO,LITERAL_SWITCH,CLASS_DEF,INTERFACE_DEF,ENUM_DEF,ANNOTATION_DEF,RECORD_DEF,CTOR_DEF,METHOD_DEF"/>
+        </module>
+        <module name="NeedBraces"/>
+        <module name="WhitespaceAround"/>
+        <module name="WhitespaceAfter"/>
+        <module name="NoWhitespaceBefore"/>
+        <module name="ParenPad"/>
+        <module name="TypecastParenPad"/>
+        <module name="ArrayTypeStyle"/>
+        <module name="EmptyBlock">
+            <property name="option" value="TEXT"/>
+        </module>
+        <module name="EmptyLineSeparator">
+            <property name="allowNoEmptyLineBetweenFields"
+                      value="true"/>
+            <property name="allowMultipleEmptyLines"
+                      value="false"/>
+            <property name="allowMultipleEmptyLinesInsideClassMembers"
+                      value="false"/>
+        </module>
+        <module name="OneStatementPerLine"/>
+        <module name="GenericWhitespace"/>
+
+        <!-- 修飾子・クラス構造 -->
+        <module name="ModifierOrder"/>
+        <module name="RedundantModifier"/>
+        <module name="VisibilityModifier">
+            <property name="protectedAllowed" value="false"/>
+            <property name="packageAllowed" value="false"/>
+        </module>
+        <module name="FinalClass"/>
+        <module name="HideUtilityClassConstructor"/>
+        <module name="InterfaceIsType"/>
+        <module name="OneTopLevelClass"/>
+        <module name="OuterTypeFilename"/>
+        <module name="DeclarationOrder"/>
+        <module name="OverloadMethodsDeclarationOrder"/>
+
+        <!-- メソッド・クラスの複雑さ -->
+        <module name="MethodLength">
+            <property name="max" value="60"/>
+            <property name="countEmpty" value="false"/>
+        </module>
+        <module name="ParameterNumber">
+            <property name="max" value="7"/>
+            <property name="tokens" value="METHOD_DEF,CTOR_DEF"/>
+        </module>
+        <module name="CyclomaticComplexity">
+            <property name="max" value="8"/>
+            <property name="switchBlockAsSingleDecisionPoint"
+                      value="true"/>
+        </module>
+        <module name="BooleanExpressionComplexity">
+            <property name="max" value="5"/>
+        </module>
+        <module name="NestedIfDepth">
+            <property name="max" value="3"/>
+        </module>
+
+        <!-- JavaDoc：公開 API を中心に必須化 -->
+        <module name="JavadocType">
+            <property name="scope" value="protected"/>
+            <property name="allowMissingParamTags" value="false"/>
+            <property name="allowUnknownTags" value="false"/>
+        </module>
+        <module name="JavadocMethod">
+            <property name="allowMissingParamTags" value="false"/>
+            <property name="allowMissingReturnTag" value="false"/>
+            <property name="allowedAnnotations"
+                      value="Override,Test,ParameterizedTest,BeforeEach,AfterEach,BeforeAll,AfterAll"/>
+            <property name="validateThrows" value="true"/>
+        </module>
+        <module name="JavadocParagraph"/>
+
+        <!-- Java の安全性・品質 -->
+        <module name="EqualsHashCode"/>
+        <module name="EqualsAvoidNull"/>
+        <module name="NoClone"/>
+        <module name="NoFinalizer"/>
+        <module name="MissingSwitchDefault"/>
+        <module name="FallThrough"/>
+        <module name="EmptyCatchBlock">
+            <property name="exceptionVariableName"
+                      value="expected|ignored"/>
+        </module>
+        <module name="IllegalCatch">
+            <property name="illegalClassNames"
+                      value="java.lang.Throwable"/>
+        </module>
+        <module name="IllegalThrows">
+            <property name="illegalClassNames"
+                      value="java.lang.Throwable,java.lang.Error"/>
+        </module>
+        <module name="MagicNumber">
+            <property name="ignoreNumbers" value="-1,0,1,2"/>
+            <property name="ignoreHashCodeMethod" value="true"/>
+            <property name="ignoreAnnotation" value="true"/>
+            <property name="ignoreFieldDeclaration" value="true"/>
+            <property name="ignoreAnnotationElementDefaults"
+                      value="true"/>
+        </module>
+        <!-- SuppressWarnings は最小範囲で使用する -->
+        <module name="SuppressWarningsHolder"/>
+        <module name="SuppressWarnings">
+            <property name="format" value=".*"/>
+        </module>
+
+        <!-- TODO / FIXME は許可。詳細の記載は別途レビュー -->
+        <module name="TodoComment">
+            <property name="format" value="(TODO|FIXME)"/>
+        </module>
+    </module>
+</module>

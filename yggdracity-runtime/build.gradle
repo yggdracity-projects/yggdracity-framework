@@ -1,0 +1,7 @@
+apply from: rootProject.file("gradle/checkstyle.gradle")
+
+dependencies {
+    implementation project(':yggdracity-core')
+    implementation project(':yggdracity-context')
+    implementation project(':yggdracity-modules')
+}

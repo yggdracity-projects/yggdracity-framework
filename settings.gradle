@@ -1,0 +1,6 @@
+rootProject.name = 'yggdracity'
+include 'yggdracity-core'
+include 'yggdracity-modules'
+include 'yggdracity-context'
+include 'yggdracity-jdbc'
+include 'yggdracity-runtime'
